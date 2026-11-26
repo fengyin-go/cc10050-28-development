@@ -12,6 +12,14 @@ from app.services.base import BaseModuleService
 from app.store import store
 
 
+def _to_int(value: Any) -> int:
+    """样例数据里可能混有非数字文本，统计时按 0 兜底。"""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
 class CollectMetricsService(BaseModuleService):
     MODULE = "collect_metrics"
     ENTITY = "指标记录"
@@ -23,6 +31,98 @@ class CollectMetricsService(BaseModuleService):
     NEGATIVE_ACTIONS = ["忽略波动"]
 
     # ---- 业务扩展：量级统计与健康度判定 ----
+
+    def _row_for_site(self, site: str) -> dict[str, Any]:
+        """找到或新建站点指标行，并补齐发布对账所需的暂存/签收字段。"""
+        rows = store.rows(self.MODULE)
+        row = next((r for r in rows if r.get("站点名称") == site), None)
+        if row is None:
+            mid = max((int(r.get("id", 0)) for r in rows), default=0) + 1
+            row = {
+                "id": mid,
+                "统计时间": datetime.now(timezone.utc).isoformat(),
+                "站点名称": site,
+                "抓取量": "0",
+                "解析量": "0",
+                "产出量": "0",
+                "status": "正常",
+                "pending": True,
+                "abnormal": False,
+            }
+            rows.append(row)
+        row.setdefault("暂存凭据", {})
+        row.setdefault("签收记录", {})
+        row.setdefault("暂存解析量", "0")
+        row.setdefault("发布凭据", "")
+        row.setdefault("命中汇总", "")
+        return row
+
+    def stage_publish(self, site: str, credential: str, hits: int, window: str) -> dict[str, Any]:
+        """接收指标发布的待核对数据：暂存数字与确认数字分开，不计入趋势。
+
+        同一发布凭据重复暂存只替换不叠加，修订冲突时以最新暂存数为准。
+        """
+        row = self._row_for_site(site)
+        staged: dict[str, int] = row["暂存凭据"]
+        staged[credential] = hits
+        row["暂存解析量"] = str(sum(staged.values()))
+        row["统计时间"] = datetime.now(timezone.utc).isoformat()
+        row["pending"] = True
+        return {
+            "ok": True,
+            "message": f"已接收 {hits} 次命中待核对，确认前不计入趋势",
+            "site": site,
+            "暂存解析量": row["暂存解析量"],
+        }
+
+    def confirm_publish(self, site: str, credential: str, hits: int, window: str) -> dict[str, Any]:
+        """按签收结果更新站点指标，并把命中汇总与发布凭据写回供审计复核。
+
+        签收记录按发布凭据覆盖更新：同一凭据重投或修订确认都不会叠加计数。
+        暂存数据由对账单服务按“最新未确认版本”另行维护，这里不清动。
+        """
+        row = self._row_for_site(site)
+        signed: dict[str, int] = row["签收记录"]
+        signed[credential] = hits
+        now = datetime.now(timezone.utc).isoformat()
+        row["解析量"] = str(sum(signed.values()))
+        row["发布凭据"] = credential
+        row["命中汇总"] = ";".join(f"{key}:{value}" for key, value in sorted(signed.items()))
+        row["统计时间"] = now
+        return {
+            "接受命中": hits,
+            "发布凭据": credential,
+            "确认时间": now,
+            "写入站点": site,
+            "口径": "解析量",
+        }
+
+    def unstage_publish(self, site: str, credential: str) -> None:
+        """凭据下没有待确认版本时，清掉对应暂存，保持暂存与确认分离。"""
+        row = self._row_for_site(site)
+        staged: dict[str, int] = row["暂存凭据"]
+        staged.pop(credential, None)
+        row["暂存解析量"] = str(sum(staged.values()))
+        row["统计时间"] = datetime.now(timezone.utc).isoformat()
+
+    def publish_view(self, site: str, credential: str) -> dict[str, Any]:
+        """输出某发布凭据在指标侧的实际口径，供对账单比对。"""
+        row = next((r for r in store.rows(self.MODULE) if r.get("站点名称") == site), None)
+        if row is None:
+            return {"ok": False, "message": f"站点 {site} 没有指标记录"}
+        signed = row.get("签收记录", {}) or {}
+        staged = row.get("暂存凭据", {}) or {}
+        return {
+            "ok": True,
+            "message": "指标侧口径已读取",
+            "站点名称": site,
+            "解析量": row.get("解析量", "0"),
+            "暂存解析量": row.get("暂存解析量", "0"),
+            "发布凭据": row.get("发布凭据", ""),
+            "命中汇总": row.get("命中汇总", ""),
+            "该凭据已签收": signed.get(credential),
+            "该凭据暂存": staged.get(credential),
+        }
 
     def record_stats(self, site: str, crawled: int, parsed: int, output: int) -> dict[str, Any]:
         """记录一次站点量级统计。"""

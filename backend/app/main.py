@@ -5,14 +5,29 @@
 """
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.services import service_for
 from app.store import store
 
-app = FastAPI(title="商品价格监控采集平台", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """启动时恢复持久化对账单里已确认的发布，保证重启后同一发布身份不叠加。"""
+    service = service_for("publish_receipt")
+    restore = getattr(service, "restore_confirmed", None)
+    if callable(restore):
+        restore()
+    yield
+
+
+app = FastAPI(title="商品价格监控采集平台", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

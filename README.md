@@ -62,6 +62,7 @@ npm run dev
 | 规格匹配器 | `sku_match` | 匹配记录 | 匹配批次、商品档案、候选规格 |
 | 页面样本库 | `sample_store` | 页面样本 | 样本批次、站点名称、原始HTML摘要 |
 | 解析质量审计 | `parse_audit` | 审计明细 | 审计时间、解析模板、样本总数 |
+| 发布对账单 | `publish_receipt` | 对账单 | 发布凭据、审计窗口、站点名称、暂存命中、确认命中 |
 | 采集调度计划 | `crawl_schedule` | 调度计划 | 计划名称、关联任务、调度周期 |
 | 抓取频控 | `rate_limit` | 频控规则 | 规则名称、目标站点、每分钟上限 |
 | 代理线路池 | `proxy_route` | 代理线路 | 线路标识、线路区域、可用性评分 |
@@ -73,11 +74,22 @@ npm run dev
 
 ## 约定
 
-- 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
+- 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由；发布对账单
+  使用专用工作台`frontend/src/views/ReceiptsView.vue`与`/api/audit-publish/*`接口。
 - 每个模块仍保留独立`backend/app/services/<模块>.py`；纯前端保留
   `frontend/src/domain/<模块>.ts`，用于承载真实业务差异并维持36题位容量。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 发布对账单（指标发布的审核依据）
+
+- 解析质量审计的指标发布先登记为对账单：命中样本与发布凭据落盘留存于
+  `backend/data/publish_receipts.json`（可用 `PUBLISH_RECEIPT_PATH` 覆盖），
+  服务重启后同一发布身份重投不叠加计数。
+- 暂存命中与确认命中分开：接收方能回查本轮命中样本和发布凭据时才允许确认；
+  确认后采集量指标按签收结果更新对应站点，并把命中汇总与发布凭据写回供复核。
+- 已确认版本冻结确认时的样本标记与分子；同一窗口的修订另起版本并附独立证据，
+  每次变更都记录原因，确认后可刷新比对实际发布口径与页面审阅明细。
 
 领域：数据工程
 子方向：数据采集、爬虫与RPA

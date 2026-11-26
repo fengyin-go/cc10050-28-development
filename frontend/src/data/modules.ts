@@ -135,6 +135,17 @@ export const MODULES: ModuleMeta[] = [
     metrics: ["审计批次", "正常批次", "异常批次"],
   },
   {
+    key: "publish_receipt",
+    name: "发布对账单",
+    entity: "对账单",
+    desc: "留存指标发布的命中明细与审计窗口，值班员核对后确认发布",
+    fields: ["发布凭据", "审计窗口", "站点名称", "暂存命中", "确认命中", "发布回执"],
+    statuses: ["待确认", "已确认", "已修订"],
+    actions: ["确认发布", "复验分子"],
+    actionTargets: {"确认发布": "已确认", "复验分子": "待确认"},
+    metrics: ["对账单总数", "已确认发布", "待确认与修订"],
+  },
+  {
     key: "crawl_schedule",
     name: "采集调度计划",
     entity: "调度计划",

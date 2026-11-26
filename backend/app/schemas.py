@@ -29,3 +29,27 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class PublishPayload(BaseModel):
+    """指标发布请求：发布凭据是幂等身份，命中样本是接收方回查的依据。"""
+
+    发布凭据: str
+    审计窗口: str
+    站点名称: str
+    解析模板: str = ""
+    命中样本: list[str] = Field(default_factory=list)
+    证据说明: str = ""
+
+
+class SupplementPayload(BaseModel):
+    """补报同窗口样本：必须附原因，作为修订的独立证据。"""
+
+    命中样本: list[str] = Field(default_factory=list)
+    证据说明: str = ""
+
+
+class ConfirmPayload(BaseModel):
+    """确认发布：默认确认最新版本，也可指定核对过的历史版本。"""
+
+    版本: int | None = None
